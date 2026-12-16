@@ -1,12 +1,19 @@
-# Benchmark Estrutural Boltz-2: Dataset IMMREP2025 (10.000 Complexos TCR-pMHC)
+# Pipeline Boltz-2: Benchmark Estrutural TCR-pMHC — Dataset IMMREP2025 (10.000 Complexos)
 
-Avaliação em larga escala da capacidade discriminativa do **Boltz-2** na predição de interação **TCR-pMHC Classe I** utilizando **10.000 complexos pentaméricos** do benchmark **IMMREP2025**.
+Pipeline automatizado e reproduzível para geração de manifestos YAML de 4 cadeias (domínios $\alpha_1/\alpha_2$ da fenda do MHC), inferência estrutural via **SLURM** utilizando alinhamento múltiplo de sequências (`--use_msa_server`), extração de métricas de confiança (`ipTM`, `pTM`, `confidence_score`) e avaliação estatística ROC-AUC por peptídeo para os **10.000 complexos** do benchmark **IMMREP2025** usando **Boltz-2**.
 
 ---
 
-## 1. Visão Geral & Arquitetura Pentamérica
+## 1. Arquitetura Molecular do Complexo (4 Cadeias)
 
-Cada complexo do conjunto IMMREP2025 foi modelado como um pentâmero completo ($\text{MHC-I } \alpha_1\alpha_2\alpha_3 + \beta_2\text{M} + \text{Peptídeo} + \text{TCR}\alpha + \text{TCR}\beta$) para avaliar o desempenho das métricas estruturais nativas (`ipTM`, `pTM`, `confidence_score`, `complex_plddt`, `complex_ipde`) na distinção entre pares TCR-pMHC ligantes (`label = 1`) e não-ligantes (`label = 0`).
+Cada complexo TCR-pMHC Classe I do conjunto `immrep2025_complete_extended.csv` é modelado com 4 subunidades proteicas e suporte evolutivo gerado via `--use_msa_server`:
+
+| Cadeia | Componente | Coluna de Origem no CSV |
+| :---: | :--- | :--- |
+| **A** | **MHC Classe I (Domínios $\alpha_1/\alpha_2$ da Fenda)** | `MHC_seq` |
+| **B** | **Peptídeo Antigênico** | `peptide` |
+| **C** | **TCR $\alpha$ (Domínio Variável)** | `TCR_A_full_variable_seq` |
+| **D** | **TCR $\beta$ (Domínio Variável)** | `TCR_B_full_variable_seq` |
 
 ---
 
@@ -14,45 +21,66 @@ Cada complexo do conjunto IMMREP2025 foi modelado como um pentâmero completo ($
 
 ```text
 boltz-tcr-pmhc-immrep2025-10k/
+├── examples/
+│   ├── sample_input.csv                      # Amostra da tabela de entrada (5 complexos)
+│   ├── complex_00001.yaml                    # Exemplo real de manifesto YAML gerado
+│   └── complex_00002.yaml                    # Segundo exemplo real de manifesto YAML gerado
 ├── scripts/
-│   ├── analysis_roc_immrep2025.R     # Cálculo de curvas ROC-AUC globais e estratificadas por peptídeo
-│   └── plot_heatmap_immrep2025.R     # Geração de heatmaps comparativos das métricas por peptídeo
-├── data/
-│   ├── sample_immrep2025_input.csv   # Amostra da tabela de sequências de entrada (5 exemplos)
-│   ├── immrep2025_boltz_metrics.csv  # Métricas estruturais consolidadas dos 10.000 complexos
-│   └── auc_by_peptide_immrep2025.csv # Resumo tabular de AUC e intervalos de confiança por peptídeo
+│   ├── immrep2025_boltz_metrics.csv.R        # Cálculo de curvas ROC-AUC globais
+│   ├── plot_heatmap_immrep2025.R             # Heatmap ROC-AUC por peptídeo com correção de Bonferroni
+│   └── plot_roc_por_peptideo.R               # Curvas ROC estratificadas por epítopo
 ├── figures/
-│   ├── roc_curve_boltz2_immrep2025.png       # Curva ROC global comparando métricas do Boltz-2
-│   ├── roc_curve_by_peptide_immrep2025.png   # Curvas ROC individuais por peptídeo antigênico
-│   └── heatmap_auc_by_peptide_immrep2025.png # Heatmap de desempenho (AUC) por métrica e peptídeo
+│   ├── roc_curve_boltz2_immrep2025.png       # Curva ROC global (ipTM, pTM e Confidence Score)
+│   ├── heatmap_auc_by_peptide_immrep2025.png  # Heatmap de desempenho AUC por peptídeo
+│   └── roc_curve_by_peptide_immrep2025.png   # Painel de curvas ROC por peptídeo
+├── gerar_yamls_immrep.py                     # Converte immrep2025_complete_extended.csv em 10.000 YAMLs
+├── run_boltz_immrep_gpu0.sh                  # Script SLURM para execução na gpu0 com --use_msa_server
+├── extrair_metricas_immrep.py                # Extrai ipTM, pTM e confidence_score dos JSONs de saída
+├── immrep2025_boltz_metrics.csv              # Tabela consolidada das métricas estruturais (10.000 complexos)
+├── auc_by_peptide_immrep2025.csv             # Resumo estatístico de AUC por peptídeo
 └── README.md
 ```
 
 ---
 
-## 3. Resultados Principais
+## 3. Resultados Principais (Benchmark IMMREP2025)
 
 ### Desempenho Discriminativo Global (ROC-AUC)
-![Curva ROC Global IMMREP2025](figures/roc_curve_boltz2_immrep2025.png)
+![Curva ROC IMMREP2025](figures/roc_curve_boltz2_immrep2025.png)
 
 ### Desempenho Estratificado por Peptídeo Antigênico
-![Heatmap AUC por Peptídeo](figures/heatmap_auc_by_peptide_immrep2025.png)
+![Heatmap AUC por Peptídeo IMMREP2025](figures/heatmap_auc_by_peptide_immrep2025.png)
 
 ---
 
-## 4. Como Reproduzir as Análises Estatísticas
+## 4. Fluxo de Execução Utilizado
 
-### Requisitos (R $\ge$ 4.2)
-```r
-install.packages(c("tidyverse", "pROC", "ggplot2", "viridis", "scales"))
+### Pré-requisitos
+```bash
+conda create -n boltz_env python=3.10 -y
+conda activate boltz_env
+pip install boltz pandas pyyaml
 ```
 
-### Execução dos Scripts
-Execute a partir da pasta `data/` (ou copie os scripts para o mesmo diretório dos CSVs) para gerar as curvas ROC e os heatmaps:
+### Etapa 1: Geração dos 10.000 Manifestos YAML
 ```bash
-cd data/
-Rscript ../scripts/analysis_roc_immrep2025.R
-Rscript ../scripts/plot_heatmap_immrep2025.R
+python gerar_yamls_immrep.py
+```
+
+### Etapa 2: Inferência Estrutural via SLURM (`gpu0`)
+```bash
+sbatch run_boltz_immrep_gpu0.sh
+```
+Parâmetros principais utilizados na predição:
+* `--use_msa_server`
+* `--diffusion_samples 1`
+* `--recycling_steps 1`
+* `--sampling_steps 25`
+
+### Etapa 3: Extração das Métricas e Análise Estatística
+```bash
+python extrair_metricas_immrep.py
+Rscript scripts/plot_heatmap_immrep2025.R
 ```
 
 ---
@@ -61,5 +89,7 @@ Rscript ../scripts/plot_heatmap_immrep2025.R
 
 1. **Instalação & Primeiro Teste (Lisozima):** [`mateologia/boltz2-guide`](https://github.com/mateologia/boltz2-guide)
 2. **Protótipo Pentamérico & Domínio $\alpha_3$ (5 Complexos):** [`mateologia/Boltz-2-protein-modeling-guide`](https://github.com/mateologia/Boltz-2-protein-modeling-guide)
-3. **Benchmark IMMREP2025 (10.000 Complexos):** `mateologia/boltz-tcr-pmhc-immrep2025-10k` *(este repositório)*
-4. **Pipeline SLURM / GPU em Larga Escala (11.000 Complexos):** [`mateologia/boltz-tcr-pmhc-11k`](https://github.com/mateologia/boltz-tcr-pmhc-11k)
+3. **Dataset Immunity — Com MSA (1.782 Complexos):** [`mateologia/boltz-tcr-pmhc-immunity-with-msa`](https://github.com/mateologia/boltz-tcr-pmhc-immunity-with-msa)
+4. **Dataset Immunity — Sem MSA (1.782 Complexos):** [`mateologia/boltz-tcr-pmhc-immunity-no-msa`](https://github.com/mateologia/boltz-tcr-pmhc-immunity-no-msa)
+5. **Benchmark IMMREP2025 (10.000 Complexos):** `mateologia/boltz-tcr-pmhc-immrep2025-10k` *(este repositório)*
+6. **Pipeline SLURM / GPU em Larga Escala (11.000 Complexos):** [`mateologia/boltz-tcr-pmhc-11k`](https://github.com/mateologia/boltz-tcr-pmhc-11k)
